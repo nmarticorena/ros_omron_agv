@@ -4,8 +4,6 @@
 #include <ArNetworking/ArClientRatioDrive.h>
 #include <ArNetworking/ArNetworking.h>
 #include <Aria/Aria.h>
-#include <angles/angles.h>
-#include <tf2_ros/transform_broadcaster.h>
 
 #include <cmath>
 #include <nav_msgs/msg/map_meta_data.hpp>
@@ -13,7 +11,6 @@
 #include <nav_msgs/srv/get_map.hpp>
 #include <rclcpp/qos.hpp>
 #include <rclcpp/rclcpp.hpp>
-#include <sensor_msgs/msg/point_cloud2.hpp>
 
 ArMap arMap;
 ArClientBase client;
