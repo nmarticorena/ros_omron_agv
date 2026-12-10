@@ -24,10 +24,18 @@ def generate_launch_description():
         ),
         Node(
             package="omron_agv",
+            executable="robot_status_node",
+            name="status",
+            parameters=[parameters],
+            output="screen",
+        ),
+        Node(
+            package="omron_agv",
             executable="map_node",
             name="map",
             parameters=[parameters],
             output="screen",
             respawn=True,
+            respawn_delay=2.0,
         ),
     ])

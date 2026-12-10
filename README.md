@@ -20,29 +20,33 @@ This driver currently assumes you have a user (which can be set via Mobile Plann
 
 
 
-## Topics 
+## ROS 2 interfaces
 
 ### Published
 
-* /amcl_pose
-* /current_goal
-* /laser
-* /laser_low
-* /bumper
-* /status
+* `/laser` and `/laser_low` publish point clouds in the `map` frame.
+* `/map` and `/map_metadata` publish the map downloaded from the AGV with transient-local durability.
+* `/tf` publishes `map → base_link`, and `/odom` publishes the matching pose and velocity. The driver uses interpolated pose telemetry when available.
+* `/robot_status` publishes battery, docking, and navigation status. Battery readings retain the legacy AGV convention, which can report voltage or state of charge depending on the controller.
 
 ### Actions
 
-* /move_base
+* `/move_base` uses `omron_agv/action/MoveBase` to send a map-frame goal to the AGV's onboard navigation, report feedback, and stop on cancellation.
+
+### Services
+
+* `/dock` uses `omron_agv/srv/DockRequest`. The result reports whether the request was sent. Docking progress is available on `/robot_status`.
 
 ### Subscribed
 
-* /cmd_vel
-* /simple_goal
-* /set_map
+* `/cmd_vel` accepts forward speed in m/s and yaw rate in rad/s. Zero commands and the watchdog stop manual driving.
+* `/move_base_simple/goal` accepts a map-frame goal from RViz2.
+* `/initialpose` forwards a map-frame pose to the AGV's localization system.
 
 
 
 ## Getting Started
 
-*Coming Soon*
+On the robot, run `pixi run --locked omron` in its ROS environment. The launch arguments `host`, `port`, and `user` configure the AGV connection.
+
+On the PC, run `pixi run --locked omron-rviz` in the Zenoh client environment. The layout includes the map, both lasers, TF, and the pose and goal tools.
