@@ -29,6 +29,11 @@ target_link_libraries(map_node PRIVATE
 
 install(TARGETS omron_laser_node map_node
   DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch
+  DESTINATION share/${PROJECT_NAME}
+)
+
+ament_package()
 
 ament_export_dependencies(rosidl_default_runtime)
 ament_package()
