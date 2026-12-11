@@ -27,7 +27,7 @@ This driver currently assumes you have a user (which can be set via Mobile Plann
 * `/laser` and `/laser_low` publish point clouds in the `map` frame.
 * `/map` and `/map_metadata` publish the map downloaded from the AGV with transient-local durability.
 * `/tf` publishes `map → base_link`, and `/odom` publishes the matching pose and velocity. The driver uses interpolated pose telemetry when available.
-* `/robot_status` publishes battery, docking, and navigation status. Battery readings retain the legacy AGV convention, which can report voltage or state of charge depending on the controller.
+* `/robot_status` publishes battery, docking, and navigation status. `batterypercentage` retains the legacy AGV convention, which can report voltage or state of charge depending on the controller. `battery_voltage` and `current_draw` carry the AGV's battery pack readings, or NaN when the AGV does not report them.
 
 ### Actions
 
@@ -42,6 +42,8 @@ This driver currently assumes you have a user (which can be set via Mobile Plann
 * `/cmd_vel` accepts forward speed in m/s and yaw rate in rad/s. Zero commands and the watchdog stop manual driving.
 * `/move_base_simple/goal` accepts a map-frame goal from RViz2.
 * `/initialpose` forwards a map-frame pose to the AGV's localization system.
+* `/omron/say` (`std_msgs/String`) speaks the text through the AGV's speaker.
+* `/omron/set_volume` (`std_msgs/Int32`) sets the AGV's speaker volume.
 
 
 

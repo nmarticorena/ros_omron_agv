@@ -43,6 +43,7 @@ constexpr double radians_per_degree = 0.017453292519943295;
 constexpr double max_forward_speed = 1.0;
 constexpr double max_reverse_speed = 0.25;
 constexpr double max_rotation_speed = 50.0 * radians_per_degree;
+constexpr double stop_ratio_percent = 0.1;
 constexpr auto velocity_timeout = 200ms;
 constexpr auto interpolated_pose_timeout = 1s;
 
@@ -157,6 +158,9 @@ public:
             },
             [this](const GoalHandle &goal) { startGoal(goal); });
 
+        telemetry_.status.battery_voltage = std::numeric_limits<float>::quiet_NaN();
+        telemetry_.status.current_draw = std::numeric_limits<float>::quiet_NaN();
+
         const bool has_numbers = requestTelemetry("updateNumbers", numbers_cb_, 50);
         const bool has_x = requestTelemetry("DataStore_RobotPoseInterpolated_X", x_cb_, 30);
         const bool has_y = requestTelemetry("DataStore_RobotPoseInterpolated_Y", y_cb_, 30);
@@ -172,6 +176,12 @@ public:
         }
         if (requestTelemetry("dockInfoChanged", dock_cb_, -1)) {
             client_.requestOnce("dockInfoChanged");
+        }
+        const bool has_voltage = requestTelemetry("DataStore_Battery1Voltage", voltage_cb_, 100);
+        const bool has_current =
+            requestTelemetry("DataStore_Battery1CurrentDraw", current_cb_, 100);
+        if (!(has_voltage && has_current)) {
+            RCLCPP_INFO(get_logger(), "Battery voltage or current draw unavailable, publishing NaN");
         }
 
         timer_ = create_wall_timer(25ms, [this]() { tick(); });
@@ -253,19 +263,42 @@ private:
         telemetry_.status_updated = true;
     }
 
-    void onPoseComponent(ArNetPacket *packet, size_t component) {
+    static std::optional<double> dataStoreValue(ArNetPacket *packet) {
         char text[64]{};
         packet->bufToStr(text, sizeof(text));
-        // These Omron DataStore replies prefix the ASCII value with a status byte.
+        // Omron DataStore replies prefix the ASCII value with a status byte.
         char *end;
         const double value = std::strtod(text + 1, &end);
         if (!packet->isValid() || end == text + 1 || !std::isfinite(value)) {
+            return std::nullopt;
+        }
+        return value;
+    }
+
+    void onPoseComponent(ArNetPacket *packet, size_t component) {
+        const auto value = dataStoreValue(packet);
+        if (!value) {
             return;
         }
         std::lock_guard<std::mutex> lock(telemetry_mutex_);
-        telemetry_.interpolated[component] = value;
+        telemetry_.interpolated[component] = *value;
         telemetry_.interpolated_at[component] = SteadyClock::now();
         telemetry_.pose_updated = true;
+    }
+
+    // Battery readings ride along with the next updateNumbers status message.
+    void onVoltage(ArNetPacket *packet) {
+        if (const auto value = dataStoreValue(packet)) {
+            std::lock_guard<std::mutex> lock(telemetry_mutex_);
+            telemetry_.status.battery_voltage = static_cast<float>(*value);
+        }
+    }
+
+    void onCurrent(ArNetPacket *packet) {
+        if (const auto value = dataStoreValue(packet)) {
+            std::lock_guard<std::mutex> lock(telemetry_mutex_);
+            telemetry_.status.current_draw = static_cast<float>(*value);
+        }
     }
 
     void onX(ArNetPacket *packet) { onPoseComponent(packet, 0); }
@@ -320,7 +353,10 @@ private:
         const double translation_ratio =
             forward * 100.0 / (forward >= 0.0 ? max_forward_speed : max_reverse_speed);
         const double rotation_ratio = rotation * 100.0 / max_rotation_speed;
-        if (std::abs(translation_ratio) <= 0.001 && std::abs(rotation_ratio) <= 0.001) {
+        // Treat commands below 0.1 % of full speed as stop, so small residual
+        // commands do not keep the AGV in manual drive mode.
+        if (std::abs(translation_ratio) <= stop_ratio_percent &&
+            std::abs(rotation_ratio) <= stop_ratio_percent) {
             stopManualDrive();
             return;
         }
@@ -452,6 +488,8 @@ private:
     ArFunctor1C<RobotStatusNode, ArNetPacket *> x_cb_{this, &RobotStatusNode::onX};
     ArFunctor1C<RobotStatusNode, ArNetPacket *> y_cb_{this, &RobotStatusNode::onY};
     ArFunctor1C<RobotStatusNode, ArNetPacket *> yaw_cb_{this, &RobotStatusNode::onYaw};
+    ArFunctor1C<RobotStatusNode, ArNetPacket *> voltage_cb_{this, &RobotStatusNode::onVoltage};
+    ArFunctor1C<RobotStatusNode, ArNetPacket *> current_cb_{this, &RobotStatusNode::onCurrent};
     std::mutex telemetry_mutex_;
     Telemetry telemetry_;
     std::optional<geometry_msgs::msg::PoseStamped> current_pose_;

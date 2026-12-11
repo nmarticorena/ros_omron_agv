@@ -1,156 +1,99 @@
-// ROS OMRON driver
-//------------------
-
-#include <ArNetworking/ArClientRatioDrive.h>
 #include <ArNetworking/ArNetworking.h>
 #include <Aria/Aria.h>
-#include "ros/ros.h"
-#include "std_msgs/String.h"
-#include "std_msgs/Int32.h"
 
-class OmronSpeech
-{
+#include <exception>
+#include <stdexcept>
+#include <string>
+
+#include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/int32.hpp>
+#include <std_msgs/msg/string.hpp>
+
+namespace {
+
+class SpeechNode final : public rclcpp::Node {
 public:
-    OmronSpeech(ArClientBase *client, ros::NodeHandle *nh, std::string topic = "/omron/say");
-    void SayCallback(const std_msgs::String::ConstPtr &msg);
-    void SetVolCallback(const std_msgs::Int32::ConstPtr &msg);
-    void audio_vol_cb(ArNetPacket *packet);
+    SpeechNode() : Node("speech") {
+        const auto host = declare_parameter<std::string>("host", "10.10.10.10");
+        const auto port = declare_parameter<std::string>("port", "7272");
+        const auto user = declare_parameter<std::string>("user", "steve");
 
-protected:
-    ArClientBase *myClient;
-    ros::NodeHandle *_nh;
-    ros::Subscriber saySub;
-    ros::Subscriber volSub;
-    ArFunctor1C<OmronSpeech, ArNetPacket *> arAudioVolCB;
+        client_.enforceProtocolVersion("5MTX");
+        ArArgumentBuilder args;
+        args.addPlain("-host");
+        args.addPlain(host.c_str());
+        args.addPlain("-p");
+        args.addPlain(port.c_str());
+        args.addPlain("-u");
+        args.addPlain(user.c_str());
+        args.addPlain("-np");
+        ArClientSimpleConnector connector(&args);
+        connector.parseArgs();
+        if (!connector.connectClient(&client_)) {
+            throw std::runtime_error("Could not connect to Omron at " + host + ":" + port);
+        }
+        RCLCPP_INFO(get_logger(), "Connected to Omron at %s:%s", host.c_str(), port.c_str());
+
+        say_sub_ = create_subscription<std_msgs::msg::String>(
+            "/omron/say", 10, [this](const std_msgs::msg::String &msg) { onSay(msg); });
+        volume_sub_ = create_subscription<std_msgs::msg::Int32>(
+            "/omron/set_volume", 10, [this](const std_msgs::msg::Int32 &msg) { onVolume(msg); });
+
+        client_.runAsync();
+    }
+
+    ~SpeechNode() override {
+        client_.stopRunning();
+        client_.join();
+        if (client_.isConnected()) {
+            client_.disconnect();
+        }
+    }
+
+private:
+    bool send(const char *name, ArNetPacket &packet) {
+        return client_.isConnected() && client_.dataExists(name) &&
+               client_.requestOnce(name, &packet);
+    }
+
+    void onSay(const std_msgs::msg::String &msg) {
+        ArNetPacket packet;
+        packet.strToBuf(msg.data.c_str());
+        if (send("say", packet)) {
+            RCLCPP_INFO(get_logger(), "Omron saying: %s", msg.data.c_str());
+        } else {
+            RCLCPP_WARN(get_logger(), "Could not send say. Check the AGV connection.");
+        }
+    }
+
+    void onVolume(const std_msgs::msg::Int32 &msg) {
+        ArNetPacket packet;
+        packet.byte4ToBuf(msg.data);
+        if (send("setAudioVol", packet)) {
+            RCLCPP_INFO(get_logger(), "Setting Omron volume to %d", msg.data);
+        } else {
+            RCLCPP_WARN(get_logger(), "Could not send setAudioVol. Check the AGV connection.");
+        }
+    }
+
+    ArClientBase client_;
+    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr say_sub_;
+    rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr volume_sub_;
 };
 
-OmronSpeech::OmronSpeech(ArClientBase *client, ros::NodeHandle *nh, std::string topic)
-    : myClient(client),
-      _nh(nh),
-      arAudioVolCB(this, &OmronSpeech::audio_vol_cb)
-{
-    saySub = _nh->subscribe(topic, 10,
-                            &OmronSpeech::SayCallback, this);
+}  // namespace
 
-    volSub = _nh->subscribe("/omron/set_volume", 10,
-                            &OmronSpeech::SetVolCallback, this);
-
-    // myClient->addHandler("AudioVol", &arAudioVolCB);
-    // myClient->request("AudioVol",
-    //                   1000);
-
-    // for (int i = 700; i < 800; i++)
-    // {
-    //     auto out = myClient->getName(i);
-    //     ROS_INFO("ID: %d = %s", i, out);
-    // }
-}
-
-void OmronSpeech::audio_vol_cb(ArNetPacket *packet)
-{
-
-    int out = (packet->bufToUByte4());
-    ROS_INFO("Audio vol: %d", out);
-}
-
-void OmronSpeech::SetVolCallback(const std_msgs::Int32::ConstPtr &msg)
-{
-    ROS_INFO("Setting Omron volume to: %d", msg->data);
-    ArNetPacket p;
-    p.byte4ToBuf(msg->data);
-    myClient->requestOnce("setAudioVol", &p);
-}
-
-void OmronSpeech::SayCallback(const std_msgs::String::ConstPtr &msg)
-{
-    ROS_INFO("Omron saying: %s", msg->data.c_str());
-    ArNetPacket p;
-    p.strToBuf(msg->data.c_str());
-    myClient->requestOnce("say", &p);
-}
-
-int main(int argc, char **argv)
-{
-    // Init ROS
-    ros::init(argc, argv, "omron_speech");
-
-    // make node handle
-    ros::NodeHandle n, np("~");
-
-    // Aria
-    Aria::init();
-
-    // Create our client object.
-    ArClientBase client;
-
-    // Set the magical protocol
-    client.enforceProtocolVersion("5MTX");
-
-    // Settings
-    ArArgumentBuilder args;
-    //--------
-    // HOST
-    args.addPlain("-host");
-    std::string sparam;
-    if (np.getParam("host", sparam))
-    {
-        args.addPlain(sparam.c_str());
+int main(int argc, char **argv) {
+    rclcpp::init(argc, argv);
+    Aria::init(Aria::SIGHANDLE_NONE);
+    int result = 0;
+    try {
+        rclcpp::spin(std::make_shared<SpeechNode>());
+    } catch (const std::exception &error) {
+        RCLCPP_ERROR(rclcpp::get_logger("speech"), "%s", error.what());
+        result = 1;
     }
-    else
-    {
-        args.addPlain("172.19.21.203"); // Default IP
-    }
-
-    // PORT
-    args.addPlain("-p");
-    if (np.getParam("port", sparam))
-    {
-        args.addPlain(sparam.c_str());
-    }
-    else
-    {
-        args.addPlain("7272"); // Default PORT
-    }
-
-    // USER
-    args.addPlain("-u");
-    if (np.getParam("user", sparam))
-    {
-        args.addPlain(sparam.c_str());
-    }
-    else
-    {
-        args.addPlain("steve"); // Default user
-    }
-    // NO PASSWD
-    args.addPlain("-np");
-
-    ArClientSimpleConnector clientConnector(&args);
-
-    // Reard in args
-    clientConnector.parseArgs();
-
-    // Connect
-    if (!clientConnector.connectClient(&client))
-    {
-        if (client.wasRejected())
-            ROS_ERROR("Server '%s' rejected connection, exiting\n",
-                      client.getHost());
-        else
-            ROS_ERROR("Could not connect to server '%s', exiting\n",
-                      client.getHost());
-        exit(1);
-    }
-
-    ROS_INFO("Omron Speech, connected to server.\n");
-
-    // Setup the status pub object
-    OmronSpeech speechNode(&client, &n);
-
-    client.runAsync();
-
-    ros::spin();
-
-    client.disconnect();
-    Aria::exit(0);
+    Aria::shutdown();
+    rclcpp::shutdown();
+    return result;
 }

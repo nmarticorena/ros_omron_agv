@@ -13,6 +13,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -51,7 +52,14 @@ target_link_libraries(robot_status_node PRIVATE
   ${nav_msgs_TARGETS}
   ${omron_typesupport})
 
-install(TARGETS omron_laser_node map_node robot_status_node
+add_executable(speech_node src/omron_speech_node.cpp)
+target_link_libraries(speech_node PRIVATE
+  libaria::ArNetworking
+  libaria::Aria
+  rclcpp::rclcpp
+  ${std_msgs_TARGETS})
+
+install(TARGETS omron_laser_node map_node robot_status_node speech_node
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch
   DESTINATION share/${PROJECT_NAME}

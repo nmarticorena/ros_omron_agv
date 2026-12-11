@@ -14,7 +14,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("host", default_value="10.10.10.10"),
         DeclareLaunchArgument("port", default_value="7272"),
-        DeclareLaunchArgument("user", default_value="admin"),
+        DeclareLaunchArgument("user", default_value="steve"),
         Node(
             package="omron_agv",
             executable="omron_laser_node",
@@ -33,6 +33,15 @@ def generate_launch_description():
             package="omron_agv",
             executable="map_node",
             name="map",
+            parameters=[parameters],
+            output="screen",
+            respawn=True,
+            respawn_delay=2.0,
+        ),
+        Node(
+            package="omron_agv",
+            executable="speech_node",
+            name="speech",
             parameters=[parameters],
             output="screen",
             respawn=True,

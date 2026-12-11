@@ -9,5 +9,7 @@ uint8 DOCKED = 2
 uint8 robotstatus
 #use actionlib status
 
-float32 batteryVoltage
-float32 currentDraw
+# Raw DataStore_Battery1Voltage and DataStore_Battery1CurrentDraw readings.
+# NaN until the AGV reports them.
+float32 battery_voltage
+float32 current_draw
